@@ -1,0 +1,224 @@
+[
+    {
+        "id": "bcdd4cc18153a693",
+        "type": "tab",
+        "label": "MCP Light WS",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "91c5e94610b23eed",
+        "type": "inject",
+        "z": "bcdd4cc18153a693",
+        "name": "打招呼",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":\"hello\",\"name\":\"张三\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 140,
+        "wires": [
+            [
+                "53226fe7c366eb1f"
+            ]
+        ]
+    },
+    {
+        "id": "134d54ff1a9cc97a",
+        "type": "inject",
+        "z": "bcdd4cc18153a693",
+        "name": "开灯",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":\"light_on\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 200,
+        "wires": [
+            [
+                "53226fe7c366eb1f"
+            ]
+        ]
+    },
+    {
+        "id": "5718a9ee0d5b6737",
+        "type": "inject",
+        "z": "bcdd4cc18153a693",
+        "name": "关灯",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":\"light_off\"}",
+        "payloadType": "json",
+        "x": 150,
+        "y": 260,
+        "wires": [
+            [
+                "53226fe7c366eb1f"
+            ]
+        ]
+    },
+    {
+        "id": "53226fe7c366eb1f",
+        "type": "function",
+        "z": "bcdd4cc18153a693",
+        "name": "构造工具调用",
+        "func": "const body = msg.payload || {};\nconst command = body.command || 'hello';\nconst requestId = `req_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;\n\nlet toolName = '';\nlet args = {};\nif (command === 'hello') {\n    toolName = 'greet_user';\n    args = { name: body.name || '朋友' };\n} else if (command === 'light_on') {\n    toolName = 'control_light';\n    args = { action: 'on' };\n} else if (command === 'light_off') {\n    toolName = 'control_light';\n    args = { action: 'off' };\n} else {\n    return null;\n}\n\nmsg.payload = {\n    type: 'call_tool',\n    request_id: requestId,\n    payload: {\n        tool_name: toolName,\n        args\n    }\n};\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 200,
+        "wires": [
+            [
+                "1b486ea767c2a634",
+                "579aa66a548aa3cd"
+            ]
+        ]
+    },
+    {
+        "id": "1b486ea767c2a634",
+        "type": "debug",
+        "z": "bcdd4cc18153a693",
+        "name": "debug 5",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 660,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "8c0c23cfac86c6d8",
+        "type": "websocket in",
+        "z": "bcdd4cc18153a693",
+        "name": "ngrok",
+        "server": "",
+        "client": "3041f08d76b3574c",
+        "x": 330,
+        "y": 140,
+        "wires": [
+            [
+                "83602b652fec74b7"
+            ]
+        ]
+    },
+    {
+        "id": "83602b652fec74b7",
+        "type": "debug",
+        "z": "bcdd4cc18153a693",
+        "name": "debug 6",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 540,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "bfcc105611707d12",
+        "type": "websocket in",
+        "z": "bcdd4cc18153a693",
+        "name": "监听",
+        "server": "",
+        "client": "3041f08d76b3574c",
+        "x": 110,
+        "y": 480,
+        "wires": [
+            [
+                "7d173ecf57b5d003"
+            ]
+        ]
+    },
+    {
+        "id": "7d173ecf57b5d003",
+        "type": "function",
+        "z": "bcdd4cc18153a693",
+        "name": "工具消息处理",
+        "func": "const GLOBAL_KEY = 'mcp_tools';\nlet payload = msg.payload;\nif (typeof payload === 'string') {\n    try {\n        payload = JSON.parse(payload);\n    } catch (err) {\n        msg.payload = { type: 'parse_error', raw: msg.payload };\n        return msg;\n    }\n}\nif (!payload || typeof payload !== 'object') {\n    msg.payload = payload;\n    return msg;\n}\nconst inner = payload.payload || {};\nif (payload.type === 'tools_catalog') {\n    const tools = Array.isArray(inner.tools) ? inner.tools : [];\n    global.set(GLOBAL_KEY, tools);\n    msg.payload = { type: 'tools_catalog', count: tools.length, tools };\n    return msg;\n}\nif (payload.type === 'tool_result') {\n    msg.payload = { type: 'tool_result', request_id: payload.request_id, detail: inner };\n    return msg;\n}\nmsg.payload = payload;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 480,
+        "wires": [
+            [
+                "1bade386073dcb26"
+            ]
+        ]
+    },
+    {
+        "id": "1bade386073dcb26",
+        "type": "debug",
+        "z": "bcdd4cc18153a693",
+        "name": "debug 7",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "579aa66a548aa3cd",
+        "type": "websocket out",
+        "z": "bcdd4cc18153a693",
+        "name": "数据下发",
+        "server": "",
+        "client": "3041f08d76b3574c",
+        "x": 680,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "3041f08d76b3574c",
+        "type": "websocket-client",
+        "path": "wss://83d3ab0855dc.ngrok-free.app",
+        "tls": "",
+        "wholemsg": "false",
+        "hb": "0",
+        "subprotocol": ""
+    }
+]

@@ -1,0 +1,33 @@
+version: "3.8"
+
+services:
+  mcp-ws-hub:
+    build:
+      context: .
+    command: ["python", "ws_gateway.py"]
+    environment:
+      WS_HOST: 0.0.0.0
+      WS_PORT: "8765"
+    ports:
+      - "8765:8765"
+
+  mcp-tool-provider:
+    build:
+      context: .
+    command: ["python", "mcp_light_tools.py"]
+    environment:
+      MCP_ENDPOINT: ws://mcp-ws-hub:8765
+    depends_on:
+      - mcp-ws-hub
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    command:
+      - "http"
+      - "mcp-ws-hub:8765"
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    depends_on:
+      - mcp-ws-hub
+    ports:
+      - "4040:4040"
