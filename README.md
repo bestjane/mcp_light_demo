@@ -1,62 +1,76 @@
 # MCP Light Service
 
 ## 项目概述
-`mcp_light_service` 提供一个简单的 WebSocket MCP（Multi-Channel Processor）示例：`ws_gateway.py` 充当 MCP 网关，支持工具提供方和编排方之间的注册与转发；`mcp_light_tools.py` 模拟一个灯控/打招呼工具集，向网关注册后等待调用。
+以 FastMCP 生态实现一个标准 MCP（Multi-Channel Processor）灯控示例：`mcp_light_tools.py` 作为工具提供方（tool provider），注册问候和灯控对象；`ws_gateway.py` 作为代理网关（FastMCPProxy），对外暴露统一工具目录并将 `call_tool` 源源不断地转发至上游工具服务。配合 Docker Compose 与 ngrok，可以快速验证 MCP 工具的发现与调用流程。
 
-## 目录亮点
-- `ws_gateway.py`：接收客户端注册、广播工具目录、将 `call_tool` 定向到工具提供方、并将执行结果回复原始请求者；还会尝试读取 ngrok 隧道来打印域名。
-- `mcp_light_tools.py`：包含 `greet_user` 和 `control_light` 两个工具，分别可打招呼或控制虚拟灯状态，并通过固定的重连策略保持与网关连接。
-- `docker-compose.yml` / `Dockerfile`：构建网关、工具提供方、以及一个 ngrok tunnel 的容器，方便本地启动整个系统。
-- `requirements.txt`：仅依赖 `websockets`，保持镜像和运行环境轻量。
+## 关键组件
+- `mcp_light_tools.py`：FastMCP 工具服务，注册 `greet_user` 与 `control_light`，并在内存中维护灯的状态。
+- `ws_gateway.py`：FastMCPProxy 网关，消费环境变量描述的工具提供方 URL，运行在 8765 端口，提供标准 MCP 接口。
+- `docker-compose.yml` / `Dockerfile`：统一构建并运行网关、工具提供方、ngrok，并让外部也能通过 ngrok 访问 MCP 接口。
+- `requirements.txt`：只需 `fastmcp`，具体依赖由其自动拉取，保持镜像最小。
 
 ## 快速启动
 
-### 纯 Python 方式（适用于调试）
+### 纯 Python 调试（推荐两终端）
 1. 创建虚拟环境并安装依赖：
    ```bash
    python -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
    ```
-2. 运行网关（可选设置 `WS_HOST`/`WS_PORT`）：
+2. 启动工具提供方（默认监听 `0.0.0.0:8766/mcp`）：
    ```bash
-   WS_HOST=0.0.0.0 WS_PORT=8765 python ws_gateway.py
+   PROVIDER_PORT=8766 python mcp_light_tools.py
    ```
-3. 在另一终端启动工具提供方（`MCP_ENDPOINT` 指向网关）：
+3. 再开一个终端启动代理网关，将请求转发到提供方：
    ```bash
-   MCP_ENDPOINT=ws://localhost:8765 python mcp_light_tools.py
+   MCP_PROVIDER_URL=http://localhost:8766/mcp WS_PORT=8765 python ws_gateway.py
    ```
+   启动完成后，可通过 FastMCP 客户端或支持 MCP 的编排端访问 `http://localhost:8765/mcp`。
 
-### Docker Compose （推荐用于集成测试）
-- 运行前请确保正确配置 `NGROK_AUTHTOKEN` 环境变量。
-
+### Docker Compose
 ```bash
-NGROK_AUTHTOKEN=xxx docker-compose up -d
+docker-compose up --build
 ```
-该命令会：
-- 构建并启动 `mcp-ws-hub`（网关）与 `mcp-tool-provider`（工具提供方）；
-- 启动 `ngrok` 容器并公开网关端口；注意：每次重启后 `ngrok` 域名会变化，可在日志中查看。
-- 端口映射：本地 `8765` 映射到网关，`4040` 可访问 ngrok 控制面板。
+默认会启动三台容器：
+- `mcp-tool-provider`：运行在 8766 端口，提供 `greet_user`/`control_light` 工具；
+- `mcp-ws-hub`：在 8765 提供 FastMCP（`/mcp`）接口；
+- `ngrok`：将本地 `mcp-ws-hub` 暴露到外网，控制面板在 4040 端口。
 
 ## 环境变量
-- `WS_HOST`, `WS_PORT`：网关监听地址（默认 `0.0.0.0:8765`）。  
-- `MCP_ENDPOINT`：工具提供方连接的网关地址（默认 `ws://localhost:8765`）。  
-- `LOG_NGROK_DOMAIN`：若设置为 `0/false/no` 则跳过输出 ngrok 域名。  
-- `NGROK_API_URL`：ngrok 控制 API 地址（默认 `http://ngrok:4040/api/tunnels`）。  
-- `NGROK_AUTHTOKEN`：在 Docker Compose 中让 ngrok 可以公开端口。  
+- **提供方（`mcp_light_tools.py`）**
+  - `PROVIDER_HOST` / `PROVIDER_PORT` / `PROVIDER_PATH`：HTTP MCP 接口绑定地址（默认 `0.0.0.0:8766/mcp`）。
+  - `PROVIDER_TRANSPORT`：可选 `http` 或 `streamable-http`（默认 `http`）。
+  - `PROVIDER_LOG_LEVEL`：控制 FastMCP/uvicorn 日志级别。
+- **网关（`ws_gateway.py`）**
+- `WS_HOST` / `WS_PORT` / `WS_PATH` / `WS_TRANSPORT`：网关对外监听参数，当前默认 `/mcp`。
+  - `MCP_PROVIDER_URL`：目标工具提供方完整 URL（也可通过 `MCP_PROVIDER_SCHEME/HOST/PORT/PATH` 组合）。
+  - `MCP_PROVIDER_INIT_TIMEOUT`：与提供方初始握手的超时时间（秒，默认 10 秒）。
+- **ngrok**（如启用）继续使用 `NGROK_AUTHTOKEN` 及 ngrok 官方配置。
 
 ## 工具说明
-`mcp_light_tools.py` 注册两个工具：
-1. `greet_user`：接受可选的 `name` 参数，返回问候语。  
-2. `control_light`：接受 `action`（`on/off/toggle/turn_on/turn_off`），在内存中切换灯的状态并记录在 `STATE` 中。
+1. `greet_user`：接受可选 `name` 参数，返回一条问候语。  
+2. `control_light`：接受 `action`，枚举 `on` / `off` / `toggle` / `turn_on` / `turn_off`，维护 `STATE["light"]` 的开关状态。  
+以上工具通过 FastMCP 注册后，网关可自动通过 `list_tools` 告知编排端。
 
-无论哪个工具，执行后都会通过 WebSocket 向网关返回 `tool_response`，再由网关转发给原始调用方。
+## 调用示例
+```bash
+python - <<'PY'
+import asyncio
 
-## 调试与日志
-- 所有日志默认输出到 `stdout`，级别为 `INFO`。  
-- 网关在启动时会尝试读取 ngrok 隧道信息并打印（若 `LOG_NGROK_DOMAIN` 允许）。
-- 工具提供方采用指数退避重连机制，网络抖动时会间隔重试。
+from fastmcp import Client
 
-## 未来扩展
-- 可在 `mcp_light_tools.py` 中集成更多实际工具，如调用 Home Assistant API 控制真实设备。  
-- 网关已暴露工具目录广播逻辑，可直接在编排端订阅并显示工具清单。  
+
+async def main():
+    async with Client("http://localhost:8765/") as client:
+        print(await client.call_tool("greet_user", {"name": "小爱"}))
+        print(await client.call_tool("control_light", {"action": "on"}))
+
+
+asyncio.run(main())
+PY
+```
+
+## 未来方向
+- 可将更多真实工具（如 Home Assistant API）以 FastMCP 工具形式接入提供方。  
+- 网关可继续扩展权限、路由策略、或挂载多个上游工具服务。  
